@@ -38,12 +38,16 @@ jobs:
           printf "\nd56f5187479451eabf01fb78af6dfcb131a6481b" >> $SDK/licenses/android-sdk-license
           printf "\n24333f8a63b6825fb9bc5d1b9ab376fe9d0b0d20" >> $SDK/licenses/android-sdk-license
           printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > $SDK/licenses/android-sdk-preview-license
-          mkdir -p $SDK/tools
-          cp -r /usr/local/lib/android/sdk/cmdline-tools/latest/. $SDK/tools/
-          SDKMGR=$SDK/tools/bin/sdkmanager
+          for d in cmdline-tools platform-tools build-tools ndk patcher platforms; do
+            if [ -e "/usr/local/lib/android/sdk/$d" ]; then
+              ln -sfn "/usr/local/lib/android/sdk/$d" "$SDK/$d"
+            fi
+          done
+          SDKMGR=$SDK/cmdline-tools/latest/bin/sdkmanager
           yes | $SDKMGR --sdk_root=$SDK --licenses > /dev/null 2>&1 || true
-          $SDKMGR --sdk_root=$SDK "platform-tools" "build-tools;34.0.0" > /dev/null
-          ls $SDK/tools/bin/sdkmanager $SDK/platform-tools/adb $SDK/build-tools/34.0.0/aapt2
+          $SDKMGR --sdk_root=$SDK "build-tools;38.0.0rc2" > /tmp/sdkmgr.log 2>&1 || { cat /tmp/sdkmgr.log; exit 1; }
+          echo "=== build-tools установлены: ==="
+          ls $SDK/build-tools/
 
       - name: Сборка APK
         env:
