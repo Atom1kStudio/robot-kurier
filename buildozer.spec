@@ -17,8 +17,11 @@ source.include_exts = py,png,jpg,kv,txt
 # Версия приложения
 version = 1.0
 
-# Библиотеки Python: pygame для игры, numpy для генерации звука
-requirements = python3==3.10.9,pygame==2.1.0,numpy==1.26.4
+# Библиотеки Python: версии python3 и hostpython3 должны совпадать
+requirements = python3==3.10.9,hostpython3==3.10.9,pygame==2.1.0,numpy==1.26.4
+
+# Явно говорим python-for-android использовать Python 3.10
+p4a.python_version = 3.10
 
 # Иконка приложения: положи рядом с main.py файл icon.png
 icon.filename = icon.png
