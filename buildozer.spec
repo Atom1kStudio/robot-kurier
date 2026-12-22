@@ -6,7 +6,7 @@ title = Робот-курьер
 # Имя пакета: только латиница в нижнем регистре, без цифр в начале
 package.name = robotkurier
 
-# Домен: укажи свой, обратный порядок. atom1ks.studio -> studio.atom1ks
+# Домен: обратный порядок твоего сайта
 package.domain = org.atom1ks
 
 source.dir = .
@@ -36,14 +36,23 @@ android.ndk_api = 21
 android.archs = arm64-v8a, armeabi-v7a
 android.allow_backup = True
 
-# Версия build-tools: стабильная, вместо выпиленной из хранилища 38.0.0rc2
-android.build_tools_version = 34.0.0
-
 # Разрешения: игра автономная, интернет не нужен
 android.permissions =
 
 # Не показывать логи при выпуске
 android.release_artifact = apk
+
+# Автоматически принимать лицензии Android SDK
+android.accept_sdk_license = True
+
+# Не обновлять SDK самому: всё нужное уже установлено заранее
+android.skip_update = True
+
+# Готовый SDK, который уже лежит на раннере GitHub
+android.sdk_path = /usr/local/lib/android/sdk
+
+# Готовый NDK, который уже лежит на раннере GitHub
+android.ndk_path = /usr/local/lib/android/sdk/ndk/27.3.13750724
 
 [buildozer]
 
