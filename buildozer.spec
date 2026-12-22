@@ -18,7 +18,7 @@ source.include_exts = py,png,jpg,kv,txt
 version = 1.0
 
 # Библиотеки Python: pygame для игры, numpy для генерации звука
-requirements = python3,pygame,numpy
+requirements = python3==3.10.9,pygame==2.1.0,numpy==1.26.4
 
 # Иконка приложения: положи рядом с main.py файл icon.png
 icon.filename = icon.png
