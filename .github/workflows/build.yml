@@ -29,7 +29,11 @@ jobs:
           pip install buildozer cython
 
       - name: Сборка APK
+        env:
+          ANDROIDSDK: /usr/local/lib/android/sdk
+          JAVA_HOME: /usr/lib/jvm/temurin-17-jdk-amd64
         run: |
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
           buildozer android debug
 
       - name: Сохранить APK как артефакт
