@@ -28,20 +28,24 @@ jobs:
           pip install --upgrade pip
           pip install buildozer cython
 
-      - name: Принятие лицензий Android SDK
+      - name: Подготовка SDK для Buildozer
         run: |
-          mkdir -p $HOME/.buildozer/android/platform/android-sdk/licenses
-          printf "\n8933bad161af4178b1185d1a37fbf41ea5269c55" > $HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-license
-          printf "\nd56f5187479451eabf01fb78af6dfcb131a6481b" >> $HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-license
-          printf "\n24333f8a63b6825fb9bc5d1b9ab376fe9d0b0d20" >> $HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-license
-          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > $HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-preview-license
+          SDK=$HOME/.buildozer/android/platform/android-sdk
+          mkdir -p $SDK/licenses
+          printf "\n8933bad161af4178b1185d1a37fbf41ea5269c55" > $SDK/licenses/android-sdk-license
+          printf "\nd56f5187479451eabf01fb78af6dfcb131a6481b" >> $SDK/licenses/android-sdk-license
+          printf "\n24333f8a63b6825fb9bc5d1b9ab376fe9d0b0d20" >> $SDK/licenses/android-sdk-license
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > $SDK/licenses/android-sdk-preview-license
+          cd $HOME/.buildozer/android/platform
+          curl -fsSL -o cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-6514223_latest.zip
+          unzip -q cmdtools.zip
+          mv cmdline-tools/* $SDK/tools/
+          rm cmdtools.zip
 
       - name: Сборка APK
         env:
-          ANDROIDSDK: /usr/local/lib/android/sdk
           JAVA_HOME: /usr/lib/jvm/temurin-17-jdk-amd64
         run: |
-          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
           buildozer android debug
 
       - name: Сохранить APK как артефакт
