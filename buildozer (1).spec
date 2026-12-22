@@ -1,0 +1,56 @@
+[app]
+
+# Название игры (то, что показывается под иконкой)
+title = Робот-курьер
+
+# Имя пакета: только латиница в нижнем регистре, без цифр в начале
+package.name = robotkurier
+
+# Домен: укажи свой, обратный порядок. atom1ks.studio -> studio.atom1ks
+package.domain = org.atom1ks
+
+source.dir = .
+
+# Какие файлы включать в сборку
+source.include_exts = py,png,jpg,kv,txt
+
+# Версия приложения
+version = 1.0
+
+# Библиотеки Python: pygame для игры, numpy для генерации звука
+requirements = python3,pygame,numpy
+
+# Иконка приложения: положи рядом с main.py файл icon.png
+icon.filename = icon.png
+
+# Ориентация: all = вертикально и горизонтально, portrait = только вертикально
+orientation = portrait
+
+# Полноэкранный режим
+fullscreen = 1
+
+# Android-настройки
+android.api = 34
+android.minapi = 21
+android.ndk_api = 21
+android.archs = arm64-v8a, armeabi-v7a
+android.allow_backup = True
+
+# Разрешения: игра автономная, интернет не нужен
+android.permissions =
+
+# Не показывать логи при выпуске
+android.release_artifact = apk
+
+# --- Настройки SDK/NDK: используем готовые версии с раннера GitHub ---
+android.accept_sdk_license = True
+android.skip_update = True
+android.sdk_path = /usr/local/lib/android/sdk
+android.ndk_path = /usr/local/lib/android/sdk/ndk/27.3.13750724
+
+[buildozer]
+
+# Уровень логов: 2 = подробный
+log_level = 2
+
+warn_on_root = 1
