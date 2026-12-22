@@ -32,11 +32,14 @@ jobs:
         env:
           JAVA_HOME: /usr/lib/jvm/temurin-17-jdk-amd64
         run: |
-          SDKMGR=/usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager
+          SDK=/usr/local/lib/android/sdk
+          SDKMGR=$SDK/cmdline-tools/latest/bin/sdkmanager
           yes | $SDKMGR --licenses > /dev/null 2>&1 || true
           $SDKMGR "platform-tools" "build-tools;34.0.0" "platforms;android-34" > /tmp/sdkmgr.log 2>&1 || { cat /tmp/sdkmgr.log; exit 1; }
+          mkdir -p $SDK/tools/bin
+          ln -sf $SDK/cmdline-tools/latest/bin/sdkmanager $SDK/tools/bin/sdkmanager
           echo "=== Установлены: ==="
-          ls /usr/local/lib/android/sdk/build-tools/ /usr/local/lib/android/sdk/platforms/
+          ls $SDK/build-tools/ $SDK/platforms/
 
       - name: Сборка APK
         env:
