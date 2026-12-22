@@ -21,7 +21,6 @@ version = 1.0
 requirements = python3,pygame,numpy
 
 # Иконка приложения: положи рядом с main.py файл icon.png
-# (он создаётся игрой на компьютере при первом запуске, либо сделай любой PNG 512x512)
 icon.filename = icon.png
 
 # Ориентация: all = вертикально и горизонтально, portrait = только вертикально
@@ -36,6 +35,9 @@ android.minapi = 21
 android.ndk_api = 21
 android.archs = arm64-v8a, armeabi-v7a
 android.allow_backup = True
+
+# Версия build-tools: стабильная, вместо выпиленной из хранилища 38.0.0rc2
+android.build_tools_version = 34.0.0
 
 # Разрешения: игра автономная, интернет не нужен
 android.permissions =
