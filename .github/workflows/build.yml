@@ -29,6 +29,8 @@ jobs:
           pip install buildozer cython
 
       - name: Подготовка SDK для Buildozer
+        env:
+          JAVA_HOME: /usr/lib/jvm/temurin-17-jdk-amd64
         run: |
           SDK=$HOME/.buildozer/android/platform/android-sdk
           mkdir -p $SDK/licenses
@@ -36,11 +38,12 @@ jobs:
           printf "\nd56f5187479451eabf01fb78af6dfcb131a6481b" >> $SDK/licenses/android-sdk-license
           printf "\n24333f8a63b6825fb9bc5d1b9ab376fe9d0b0d20" >> $SDK/licenses/android-sdk-license
           printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > $SDK/licenses/android-sdk-preview-license
-          cd $HOME/.buildozer/android/platform
-          curl -fsSL -o cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-6514223_latest.zip
-          unzip -q cmdtools.zip
-          mv cmdline-tools/* $SDK/tools/
-          rm cmdtools.zip
+          mkdir -p $SDK/tools
+          cp -r /usr/local/lib/android/sdk/cmdline-tools/latest/. $SDK/tools/
+          SDKMGR=$SDK/tools/bin/sdkmanager
+          yes | $SDKMGR --sdk_root=$SDK --licenses > /dev/null 2>&1 || true
+          $SDKMGR --sdk_root=$SDK "platform-tools" "build-tools;34.0.0" > /dev/null
+          ls $SDK/tools/bin/sdkmanager $SDK/platform-tools/adb $SDK/build-tools/34.0.0/aapt2
 
       - name: Сборка APK
         env:
