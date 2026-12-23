@@ -2248,6 +2248,13 @@ def main():
                 if app.mode == 'game' and app.game and not app.game.over_saved:
                     app.write_game_save(mid=app.snapshot_mid())
                 running = False
+            elif e.type == pygame.VIDEORESIZE:
+                # поворот экрана: пересоздаём окно под новый размер,
+                # иначе Android отдаёт старую поверхность и экран темнеет
+                try:
+                    WIN = pygame.display.set_mode((e.w, e.h), pygame.RESIZABLE)
+                except Exception:
+                    WIN = pygame.display.set_mode((e.w, e.h))
             elif (e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP,
                              pygame.MOUSEMOTION)
                   and getattr(e, 'touch', False)):
