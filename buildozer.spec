@@ -27,7 +27,7 @@ p4a.python_version = 3.10
 icon.filename = icon.png
 
 # Ориентация: all = вертикально и горизонтально, portrait = только вертикально
-orientation = portrait
+orientation = all
 
 # Полноэкранный режим
 fullscreen = 1
