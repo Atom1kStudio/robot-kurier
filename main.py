@@ -2,33 +2,17 @@
 import pygame, math, random, os, json, io, struct, wave
 from datetime import date
 
-# на Android запрещаем SDL дублировать касания мышью (двоение джойстика)
+# SDL не должен превращать касания в дублирующие клики мыши
 os.environ.setdefault('SDL_TOUCH_MOUSE_EVENTS', '0')
 
-IS_ANDROID = bool(os.environ.get('ANDROID_PRIVATE') or
-                  os.environ.get('ANDROID_ARGUMENTS'))
-
 pygame.init()
+# Включаем системный текстовый ввод (виртуальная клавиатура на Android)
+if hasattr(pygame.key, 'start_text_input'):
+    pygame.key.start_text_input()
 
 # ---------- НАСТРОЙКИ ----------
-FPS = 60
-
-# поле игры подгоняем под реальные пропорции экрана, чтобы на телефоне
-# картинка растягивалась равномерно, а не сплющивалась в "узкий экран"
 W, H = 720, 1280
-if IS_ANDROID:
-    try:
-        _probe = pygame.display.set_mode((0, 0))
-        _sw, _sh = _probe.get_size()
-    except Exception:
-        _sw, _sh = 0, 0
-    if _sw > 0 and _sh > 0:
-        if _sh >= _sw:
-            H = 1280
-            W = max(480, min(720, int(round(H * _sw / _sh / 2)) * 2))
-        else:
-            W = 720
-            H = max(720, min(1280, int(round(W * _sh / _sw / 2)) * 2))
+FPS = 60
 
 PLAYER_SPEED  = 280.0
 MAGNET_RADIUS = 130.0
@@ -52,6 +36,8 @@ PLAYER_HP    = 3
 FIRE_CD      = 0.32
 BULLET_SPEED = 560.0
 AIM_RANGE    = 720.0
+MAG_SIZE     = 6          # патронов в магазине
+RELOAD_TIME  = 1.6        # секунд на перезарядку
 
 WEAPONS = {
     'basic':  {'name': 'БАЗОВЫЙ',  'desc': 'одиночные выстрелы',
@@ -272,30 +258,17 @@ DASH_BTN_R   = 54
 FIRE_BTN     = pygame.Vector2(W - 120, H - 330)
 FIRE_BTN_R   = 62
 
-if IS_ANDROID:
-    # на телефоне рисуем прямо в экранный surface
-    try:
-        WIN = pygame.display.set_mode((0, 0))
-    except Exception:
-        WIN = pygame.display.set_mode((W, H))
-    AW, AH = WIN.get_size()
-    if AW <= 0 or AH <= 0:
-        AW, AH = W, H
-else:
-    info = pygame.display.Info()
-    K = min((info.current_w - 24) / W, (info.current_h - 80) / H, 1.0)
-    K = max(K, 0.3)
+# Платформа: на Android управление сенсорное, на ПК - клавиатура
+IS_ANDROID = bool(os.environ.get('ANDROID_ARGUMENT')
+                  or os.environ.get('ANDROID_PRIVATE'))
+
+info = pygame.display.Info()
+K = min((info.current_w - 24) / W, (info.current_h - 80) / H, 1.0)
+K = max(K, 0.3)
+try:
+    WIN = pygame.display.set_mode((int(W * K), int(H * K)), pygame.RESIZABLE)
+except Exception:
     WIN = pygame.display.set_mode((int(W * K), int(H * K)))
-    AW, AH = WIN.get_size()
-
-# пересчёт координат мыши из пикселей окна в координаты игры
-MX = AW / float(W)
-MY = AH / float(H)
-
-
-def mouse_pos(e):
-    return pygame.Vector2(e.pos[0] / MX, e.pos[1] / MY)
-
 SURF = pygame.Surface((W, H))
 pygame.display.set_caption("Робот-курьер 1.0")
 CLOCK = pygame.time.Clock()
@@ -316,53 +289,32 @@ BLUE   = (70, 110, 220)
 GREY   = (120, 120, 150)
 DARK   = (16, 14, 38)
 
-
-def ghost_circle(s, center, radius, text, font, outline, textcol,
-                 fill_alpha=40):
-    """Полупрозрачная круглая кнопка: только контур и текст."""
-    size = int(radius * 2)
-    surf = pygame.Surface((size, size), pygame.SRCALPHA)
-    cxy = (size // 2, size // 2)
-    if fill_alpha > 0:
-        pygame.draw.circle(surf, (outline[0], outline[1], outline[2],
-                                  fill_alpha), cxy, int(radius))
-    pygame.draw.circle(surf, (outline[0], outline[1], outline[2], 230),
-                       cxy, int(radius), 3)
-    s.blit(surf, surf.get_rect(center=(int(center[0]), int(center[1]))))
-    txt = font.render(text, True, textcol)
-    s.blit(txt, txt.get_rect(center=(int(center[0]), int(center[1]))))
-
-
-def ghost_rect(s, rect, outline, fill_alpha=45, border_radius=8):
-    surf = pygame.Surface(rect.size, pygame.SRCALPHA)
-    pygame.draw.rect(surf, (outline[0], outline[1], outline[2], fill_alpha),
-                     surf.get_rect(), border_radius=border_radius)
-    pygame.draw.rect(surf, (outline[0], outline[1], outline[2], 220),
-                     surf.get_rect(), 2, border_radius=border_radius)
-    s.blit(surf, rect.topleft)
-
 # ---------- ЗВУК ----------
 try:
     import numpy as np
-except Exception:
-    np = None
-
-MIXER_OK = False
-if np is not None:
-    for _mix_args in ((22050, -16, 2, 512), (22050, -16, 1, 512), ()):
+    MIXER_OK = False
+    for cfg in ((22050, -16, 1, 512), (22050, -16, 2, 512),
+                (44100, -16, 2, 1024), (None,)):
         try:
-            pygame.mixer.init(*_mix_args)
-            pygame.mixer.set_num_channels(24)
+            if cfg[0]:
+                pygame.mixer.init(*cfg)
+            else:
+                pygame.mixer.init()
             MIXER_OK = True
             break
         except Exception:
             continue
+    if MIXER_OK:
+        pygame.mixer.set_num_channels(24)
+except Exception:
+    MIXER_OK = False
 
 def make_tone(f0, f1, dur, vol=0.35):
     if not MIXER_OK:
         return None
     try:
-        sr = 22050
+        mi = pygame.mixer.get_init()
+        sr = mi[0] if mi else 22050
         n = int(sr * dur)
         t = np.arange(n) / sr
         f = np.linspace(f0, f1, n)
@@ -394,6 +346,8 @@ SND = {
     'ehit':    make_tone(950, 500, 0.05, 0.16),
     'eshoot':  make_tone(480, 260, 0.09, 0.12),
     'deny':    make_tone(260, 180, 0.2, 0.25),
+    'reload':  make_tone(420, 180, 0.3, 0.2),
+    'ready':   make_tone(600, 1400, 0.14, 0.25),
 }
 
 SOUND_ON = True
@@ -436,7 +390,8 @@ def make_track(kind):
     if not MIXER_OK:
         return False
     try:
-        sr = 22050
+        mi = pygame.mixer.get_init()
+        sr = mi[0] if mi else 22050
         bpm = 88 if kind == 'menu' else 128
         step = 60.0 / bpm / 2.0          # восьмая нота
         n_steps = 32
@@ -501,11 +456,11 @@ def music_off():
 STARS = [(random.randint(0, W), random.randint(0, H), random.randint(1, 3),
           random.random() * 6.28) for _ in range(120)]
 
-# фон со звёздами рисуем один раз, а не каждый кадр
-STARS_BG = pygame.Surface((W, H))
-STARS_BG.fill(DARK)
-for _sx, _sy, _sr, _sph in STARS:
-    pygame.draw.circle(STARS_BG, (58, 58, 96), (_sx, _sy), _sr)
+# Фон со звёздами рисуем один раз и просто копируем (экономия FPS)
+BG_STARS = pygame.Surface((W, H))
+BG_STARS.fill(DARK)
+for _x, _y, _r, _ph in STARS:
+    pygame.draw.circle(BG_STARS, (60, 60, 105), (_x, _y), _r)
 
 # ---------- ИКОНКА ----------
 def make_icon():
@@ -711,6 +666,8 @@ class Game:
 
         self.hp = PLAYER_HP
         self.fire_cd = 0.0
+        self.ammo = MAG_SIZE
+        self.reloading = 0.0
         self.bullets = []
         self.ebullets = []
         self.aim = None
@@ -741,6 +698,8 @@ class Game:
         self.carried = 0
         self.delivered = 0
         self.hp = PLAYER_HP
+        self.ammo = MAG_SIZE
+        self.reloading = 0.0
         self.enemies = []
         self.enemy_timer = 3.0
         self.battery_timer = 10.0
@@ -824,7 +783,7 @@ class Game:
 
     def add_burst(self, pos, color, n=12, spd=180, r=3):
         if len(self.particles) > 400:
-            n = max(0, 400 - len(self.particles))
+            return
         for _ in range(n):
             a = random.uniform(0, 6.28)
             v = pygame.Vector2(math.cos(a), math.sin(a)) * random.uniform(0.3, 1.0) * spd
@@ -839,12 +798,15 @@ class Game:
         self.touches[pid] = pos
         if pos.x < W / 2 and pos.y > H * 0.35:
             self.joy[pid] = [pygame.Vector2(pos), pygame.Vector2(pos)]
-        elif pos.distance_to(MAGNET_BTN) < MAGNET_BTN_R + 25:
+        elif (IS_ANDROID
+              and pos.distance_to(MAGNET_BTN) < MAGNET_BTN_R + 25):
             self.mag_ids.add(pid)
-        elif pos.distance_to(DASH_BTN) < DASH_BTN_R + 20:
+        elif (IS_ANDROID
+              and pos.distance_to(DASH_BTN) < DASH_BTN_R + 20):
             self.dash_ids.add(pid)
             self.try_dash()
-        elif pos.distance_to(FIRE_BTN) < FIRE_BTN_R + 25:
+        elif (IS_ANDROID
+              and pos.distance_to(FIRE_BTN) < FIRE_BTN_R + 25):
             self.fire_ids.add(pid)
 
     def pointer_move(self, pid, pos):
@@ -878,7 +840,13 @@ class Game:
         return bool(self.mag_ids) or keys[pygame.K_SPACE]
 
     def fire_pressed(self, keys):
-        return bool(self.fire_ids) or keys[pygame.K_f] or keys[pygame.K_j]
+        if bool(self.fire_ids) or keys[pygame.K_f] or keys[pygame.K_j]:
+            return True
+        # ПК: огонь левой кнопкой мыши (на телефоне ЛКМ не эмулируется)
+        if not IS_ANDROID:
+            mouse = pygame.mouse.get_pressed()
+            return bool(mouse) and mouse[0]
+        return False
 
     def try_dash(self):
         if self.state not in ('play', 'boss') or self.dash_cd > 0 or self.dash_time > 0:
@@ -907,6 +875,12 @@ class Game:
     def try_fire(self, keys):
         if self.fire_cd > 0 or not self.fire_pressed(keys):
             return
+        if self.reloading > 0:
+            return
+        if self.ammo <= 0:
+            self.reloading = RELOAD_TIME
+            play('reload')
+            return
         target = self.nearest_enemy()
         if target is None:
             return
@@ -921,6 +895,10 @@ class Game:
             vel = pygame.Vector2(math.cos(a), math.sin(a)) * BULLET_SPEED
             self.bullets.append([pygame.Vector2(self.pos), vel, wp['pierce'], set()])
         self.fire_cd = FIRE_CD * self.fire_mult * wp['cd']
+        self.ammo -= 1
+        if self.ammo <= 0:
+            self.reloading = RELOAD_TIME
+            play('reload')
         self.aim = pygame.Vector2(tpos)
         self.aim_t = 0.12
         self.add_burst(self.pos + d.normalize() * 24, self.skin_accent, 4, 120, 2)
@@ -1068,6 +1046,11 @@ class Game:
         self.dash_time = max(0.0, self.dash_time - dt)
         self.invuln = max(0.0, self.invuln - dt)
         self.fire_cd = max(0.0, self.fire_cd - dt)
+        if self.reloading > 0:
+            self.reloading = max(0.0, self.reloading - dt)
+            if self.reloading == 0:
+                self.ammo = MAG_SIZE
+                play('ready')
         self.combo_timer = max(0.0, self.combo_timer - dt)
         if self.combo_timer == 0:
             self.combo = 1
@@ -1291,16 +1274,33 @@ class Game:
         self.ebullets = kept
 
     # ---------- отрисовка ----------
+    def draw_ghost_btn(self, s, center, radius, color, label, active,
+                       text_col=WHITE):
+        fill = tuple(color) + (70 if active else 36,)
+        surf = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
+        pygame.draw.circle(surf, fill, (radius, radius), radius)
+        pygame.draw.circle(surf, (240, 240, 255, 190), (radius, radius),
+                           radius, 3)
+        s.blit(surf, (int(center.x - radius), int(center.y - radius)))
+        txt = FONT.render(label, True, text_col)
+        s.blit(txt, txt.get_rect(center=center))
+
     def draw(self, s):
         t = pygame.time.get_ticks() / 1000.0
         s.fill(DARK)
-        s.blit(STARS_BG, (0, 0))
+        s.blit(BG_STARS, (0, 0))
 
         glow = 4 + self.carried * 3 + int(3 * math.sin(t * 5))
-        pygame.draw.rect(s, GREEN, BASE_RECT, border_radius=16)
+        base_fx = pygame.Surface(BASE_RECT.size, pygame.SRCALPHA)
+        pygame.draw.rect(base_fx, (90, 230, 140, 60),
+                         base_fx.get_rect(), border_radius=16)
+        pygame.draw.rect(base_fx, (150, 255, 190, 210),
+                         base_fx.get_rect(), 4, border_radius=16)
+        s.blit(base_fx, BASE_RECT.topleft)
         pygame.draw.rect(s, (150, 255, 190), BASE_RECT.inflate(glow, glow),
                          3, border_radius=18)
-        txt = FONT.render(f"БАЗА {self.delivered}/{self.core_target}", True, DARK)
+        txt = FONT.render(f"БАЗА {self.delivered}/{self.core_target}", True,
+                          (150, 255, 190))
         s.blit(txt, txt.get_rect(center=BASE_RECT.center))
         if self.carried:
             pul = 3 + int(3 * math.sin(t * 6))
@@ -1422,30 +1422,43 @@ class Game:
         if self.state in ('play', 'boss'):
             keys = pygame.key.get_pressed()
             mag_on = self.magnet_active(keys)
-            ghost_circle(s, MAGNET_BTN, MAGNET_BTN_R, "МАГНИТ", FONT,
-                         CYAN if mag_on else (110, 150, 230), WHITE,
-                         70 if mag_on else 34)
-            ready = self.dash_cd <= 0
-            ghost_circle(s, DASH_BTN, DASH_BTN_R, "РЫВОК", FONT_S,
-                         CYAN if ready else GREY, WHITE if ready else GREY,
-                         60 if ready else 26)
-            if not ready:
-                frac = 1 - self.dash_cd / DASH_CD
-                rect = pygame.Rect(0, 0, DASH_BTN_R * 2, DASH_BTN_R * 2)
-                rect.center = DASH_BTN
-                pygame.draw.arc(s, YELLOW, rect, -math.pi / 2,
-                                -math.pi / 2 + frac * 2 * math.pi, 5)
-            firing = self.fire_pressed(keys)
-            ghost_circle(s, FIRE_BTN, FIRE_BTN_R, "ОГОНЬ", FONT,
-                         ORANGE if firing else (185, 100, 70), WHITE,
-                         95 if firing else 34)
-            eff_cd = FIRE_CD * self.fire_mult * WEAPONS[self.weapon]['cd']
-            if self.fire_cd > 0:
-                frac = self.fire_cd / max(eff_cd, 0.01)
-                rect = pygame.Rect(0, 0, FIRE_BTN_R * 2, FIRE_BTN_R * 2)
-                rect.center = FIRE_BTN
-                pygame.draw.arc(s, WHITE, rect, -math.pi / 2,
-                                -math.pi / 2 + frac * 2 * math.pi, 4)
+            if IS_ANDROID:
+                self.draw_ghost_btn(s, MAGNET_BTN, MAGNET_BTN_R,
+                                    CYAN if mag_on else BLUE, "МАГНИТ", mag_on)
+                ready = self.dash_cd <= 0
+                self.draw_ghost_btn(s, DASH_BTN, DASH_BTN_R,
+                                    CYAN if ready else GREY, "РЫВОК", ready)
+                if not ready:
+                    frac = 1 - self.dash_cd / DASH_CD
+                    rect = pygame.Rect(0, 0, DASH_BTN_R * 2, DASH_BTN_R * 2)
+                    rect.center = DASH_BTN
+                    pygame.draw.arc(s, YELLOW, rect, -math.pi / 2,
+                                    -math.pi / 2 + frac * 2 * math.pi, 5)
+                firing = self.fire_pressed(keys)
+                self.draw_ghost_btn(s, FIRE_BTN, FIRE_BTN_R,
+                                    ORANGE if firing else (150, 60, 40),
+                                    "ОГОНЬ", firing)
+                if self.reloading > 0:
+                    frac = 1 - self.reloading / RELOAD_TIME
+                elif self.fire_cd > 0:
+                    eff_cd = FIRE_CD * self.fire_mult * WEAPONS[self.weapon]['cd']
+                    frac = self.fire_cd / max(eff_cd, 0.01)
+                else:
+                    frac = 0.0
+                if frac > 0:
+                    rect = pygame.Rect(0, 0, FIRE_BTN_R * 2, FIRE_BTN_R * 2)
+                    rect.center = FIRE_BTN
+                    pygame.draw.arc(s, WHITE, rect, -math.pi / 2,
+                                    -math.pi / 2 + frac * 2 * math.pi, 4)
+                if self.reloading > 0:
+                    pct = int(100 * (1 - self.reloading / RELOAD_TIME))
+                    txt = FONT_S.render(f"ПЕРЕЗАРЯДКА {pct}%", True, YELLOW)
+                    s.blit(txt, txt.get_rect(midtop=(int(FIRE_BTN.x),
+                                                     int(FIRE_BTN.y - FIRE_BTN_R - 26))))
+            else:
+                txt = FONT_S.render("ПРОБЕЛ - магнит   SHIFT - рывок   ЛКМ - огонь",
+                                    True, GREY)
+                s.blit(txt, (16, H - 40))
 
             bw = 340
             frac = max(self.battery / self.battery_max, 0)
@@ -1455,13 +1468,21 @@ class Game:
                              border_radius=10)
             txt = FONT_S.render(f"УРОВЕНЬ {self.level}", True, WHITE)
             s.blit(txt, (16, 16))
-            ghost_rect(s, self.menu_rect, GREY)
+            pygame.draw.rect(s, (50, 50, 80), self.menu_rect, border_radius=8)
+            pygame.draw.rect(s, GREY, self.menu_rect, 2, border_radius=8)
             txt = FONT_S.render("МЕНЮ", True, WHITE)
             s.blit(txt, txt.get_rect(center=self.menu_rect.center))
             for i in range(PLAYER_HP):
                 c = CYAN if i < self.hp else (60, 60, 80)
                 pygame.draw.circle(s, c, (30 + i * 40, 100), 14)
                 pygame.draw.circle(s, WHITE, (30 + i * 40, 100), 14, 2)
+            for i in range(MAG_SIZE):
+                c = YELLOW if i < self.ammo else (60, 60, 80)
+                pygame.draw.rect(s, c, (16 + i * 18, 128, 14, 10),
+                                 border_radius=3)
+            if self.reloading > 0 and (pygame.time.get_ticks() // 300) % 2 == 0:
+                txt = FONT_S.render("ПЕРЕЗАРЯДКА...", True, YELLOW)
+                s.blit(txt, (16, 148))
             txt = FONT.render(f"{self.score}", True, YELLOW)
             s.blit(txt, txt.get_rect(topright=(W - 16, 16)))
             coins_txt = f"{self.coins} МОНЕТ" + (" x2" if self.daily_mult > 1 else "")
@@ -1556,7 +1577,10 @@ def make_orbit(color, size=150, tilt=30):
 
 def draw_splash(s, t, app):
     s.fill(DARK)
-    s.blit(STARS_BG, (0, 0))
+    for x, y, r, ph in STARS:
+        tw = 0.5 + 0.5 * math.sin(t * 2 + ph)
+        c = (int(40 + 40 * tw), int(40 + 40 * tw), int(70 + 60 * tw))
+        pygame.draw.circle(s, c, (x, y), r)
 
     el = (pygame.time.get_ticks() - app.splash_start) / 1000.0
     if el < 2.5:
@@ -1620,7 +1644,10 @@ def draw_btn(s, rect, label, enabled, base=BLUE, small=False):
 
 def draw_menu(s, t, app):
     s.fill(DARK)
-    s.blit(STARS_BG, (0, 0))
+    for x, y, r, ph in STARS:
+        tw = 0.5 + 0.5 * math.sin(t * 2 + ph)
+        c = (int(40 + 40 * tw), int(40 + 40 * tw), int(70 + 60 * tw))
+        pygame.draw.circle(s, c, (x, y), r)
 
     ty = 200 + 12 * math.sin(t * 2)
     title = FONT_BIG.render("РОБОТ-КУРЬЕР", True, CYAN)
@@ -1671,7 +1698,7 @@ def draw_menu(s, t, app):
         s.blit(txt, txt.get_rect(center=(W / 2, 1100)))
 
     h1 = FONT_S.render("ПК: WASD/стрелки - движение, ПРОБЕЛ - магнит,", True, GREY)
-    h2 = FONT_S.render("F - огонь, SHIFT - рывок, ESC - меню", True, GREY)
+    h2 = FONT_S.render("ЛКМ - огонь, SHIFT - рывок, ESC - меню", True, GREY)
     h3 = FONT_S.render("Телефон: джойстик слева, кнопки справа", True, GREY)
     s.blit(h1, h1.get_rect(center=(W / 2, H - 150)))
     s.blit(h2, h2.get_rect(center=(W / 2, H - 105)))
@@ -1681,7 +1708,10 @@ def draw_menu(s, t, app):
 
 def draw_select(s, t, app):
     s.fill(DARK)
-    s.blit(STARS_BG, (0, 0))
+    for x, y, r, ph in STARS:
+        tw = 0.5 + 0.5 * math.sin(t * 2 + ph)
+        c = (int(40 + 40 * tw), int(40 + 40 * tw), int(70 + 60 * tw))
+        pygame.draw.circle(s, c, (x, y), r)
 
     title = FONT_BIG.render("ВЫБОР УРОВНЯ", True, CYAN)
     s.blit(title, title.get_rect(center=(W / 2, 80)))
@@ -1695,8 +1725,7 @@ def draw_select(s, t, app):
     draw_btn(s, app.sel_right_rect, ">", True, small=True)
 
     app.sel_rects = {}
-    x0, y0, ch, gap = 53, 220, 60, 6
-    cw = max(70, (W - 2 * x0 - 4 * gap) // 5)
+    x0, y0, cw, ch, gap = 53, 220, 118, 60, 6
     for i in range(50):
         n = app.sel_page * 50 + i + 1
         if n > MAX_LEVEL:
@@ -1715,7 +1744,10 @@ def draw_select(s, t, app):
 
 def draw_shop(s, t, app):
     s.fill(DARK)
-    s.blit(STARS_BG, (0, 0))
+    for x, y, r, ph in STARS:
+        tw = 0.5 + 0.5 * math.sin(t * 2 + ph)
+        c = (int(40 + 40 * tw), int(40 + 40 * tw), int(70 + 60 * tw))
+        pygame.draw.circle(s, c, (x, y), r)
 
     title = FONT_BIG.render("МАГАЗИН", True, ORANGE)
     s.blit(title, title.get_rect(center=(W / 2, 90)))
@@ -1773,7 +1805,10 @@ def draw_shop(s, t, app):
 # ---------- ИНВЕНТАРЬ ----------
 def draw_inventory(s, t, app):
     s.fill(DARK)
-    s.blit(STARS_BG, (0, 0))
+    for x, y, r, ph in STARS:
+        tw = 0.5 + 0.5 * math.sin(t * 2 + ph)
+        c = (int(40 + 40 * tw), int(40 + 40 * tw), int(70 + 60 * tw))
+        pygame.draw.circle(s, c, (x, y), r)
 
     sv = app.save
     title = FONT_BIG.render("ИНВЕНТАРЬ", True, CYAN)
@@ -1853,7 +1888,10 @@ def draw_inventory(s, t, app):
 
 def draw_name(s, t, app):
     s.fill(DARK)
-    s.blit(STARS_BG, (0, 0))
+    for x, y, r, ph in STARS:
+        tw = 0.5 + 0.5 * math.sin(t * 2 + ph)
+        c = (int(40 + 40 * tw), int(40 + 40 * tw), int(70 + 60 * tw))
+        pygame.draw.circle(s, c, (x, y), r)
 
     title = FONT_BIG.render("НОВЫЙ КУРЬЕР", True, CYAN)
     s.blit(title, title.get_rect(center=(W / 2, 120)))
@@ -1928,10 +1966,6 @@ class App:
         self.name_skip_rect = pygame.Rect(W // 2 - 170, 800, 340, 80)
         if not self.save.get('name'):
             self.mode = 'name'
-            try:
-                pygame.key.start_text_input()
-            except Exception:
-                pass
 
     def confirm_name(self):
         nm = (self.typed or '').strip()
@@ -1942,10 +1976,6 @@ class App:
         play('buy')
         self.typed = ''
         self.mode = 'menu'
-        try:
-            pygame.key.stop_text_input()
-        except Exception:
-            pass
 
     def check_daily(self):
         today = date.today().isoformat()
@@ -2147,11 +2177,6 @@ class App:
             el = (pygame.time.get_ticks() - self.splash_start) / 1000.0
             if el > 5.4:
                 self.mode = 'menu' if self.save.get('name') else 'name'
-                if self.mode == 'name':
-                    try:
-                        pygame.key.start_text_input()
-                    except Exception:
-                        pass
             return
         if self.mode == 'name':
             return
@@ -2199,31 +2224,43 @@ class App:
 def main():
     app = App()
     app.sync_best()
+
+    def to_surf(pos):
+        """Точка окна -> координаты игровой поверхности (учёт поворота и полос)."""
+        sx, sy = float(pos[0]), float(pos[1])
+        ww, wh = WIN.get_size()
+        if ww >= wh:
+            sc = min(ww / H, wh / W)
+            ox = (ww - H * sc) / 2.0
+            oy = (wh - W * sc) / 2.0
+            return pygame.Vector2((sy - oy) / sc, H - (sx - ox) / sc)
+        sc = min(ww / W, wh / H)
+        ox = (ww - W * sc) / 2.0
+        oy = (wh - H * sc) / 2.0
+        return pygame.Vector2((sx - ox) / sc, (sy - oy) / sc)
+
     running = True
     while running:
         dt = CLOCK.tick(FPS) / 1000.0
+        ww, wh = WIN.get_size()
         for e in pygame.event.get():
-            # на телефоне касания обрабатываем только как палец,
-            # иначе SDL дублирует их мышью: джойстик двоится, клики врут
-            if IS_ANDROID and e.type in (pygame.MOUSEBUTTONDOWN,
-                                         pygame.MOUSEBUTTONUP,
-                                         pygame.MOUSEMOTION):
-                continue
-            if getattr(e, 'touch', False):
-                continue
             if e.type == pygame.QUIT:
                 if app.mode == 'game' and app.game and not app.game.over_saved:
                     app.write_game_save(mid=app.snapshot_mid())
                 running = False
+            elif (e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP,
+                             pygame.MOUSEMOTION)
+                  and getattr(e, 'touch', False)):
+                continue  # дубль касания: палец обрабатываем через FINGER-события
             elif app.mode == 'splash':
                 if e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN,
                               pygame.FINGERDOWN):
                     app.mode = 'menu' if app.save.get('name') else 'name'
             elif app.mode == 'name':
                 if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                    app.click(mouse_pos(e))
+                    app.click(to_surf(e.pos))
                 elif e.type == pygame.FINGERDOWN:
-                    app.click(pygame.Vector2(e.x * W, e.y * H))
+                    app.click(to_surf((e.x * ww, e.y * wh)))
                 elif e.type == pygame.TEXTINPUT:
                     ch = e.text.strip()
                     if ch and len(app.typed) < 14:
@@ -2236,9 +2273,9 @@ def main():
                             app.confirm_name()
             elif app.mode in ('menu', 'select', 'shop', 'inv'):
                 if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                    app.click(mouse_pos(e))
+                    app.click(to_surf(e.pos))
                 elif e.type == pygame.FINGERDOWN:
-                    app.click(pygame.Vector2(e.x * W, e.y * H))
+                    app.click(to_surf((e.x * ww, e.y * wh)))
                 elif (e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE
                       and app.mode in ('select', 'shop', 'inv')):
                     app.mode = 'menu'
@@ -2269,35 +2306,42 @@ def main():
                     elif e.type == pygame.KEYDOWN and e.key == pygame.K_m:
                         app.toggle_sound()
                     elif e.type == pygame.FINGERDOWN:
-                        g.pointer_down(e.finger_id, pygame.Vector2(e.x * W, e.y * H))
+                        g.pointer_down(e.finger_id, to_surf((e.x * ww, e.y * wh)))
                     elif e.type == pygame.FINGERMOTION:
-                        g.pointer_move(e.finger_id, pygame.Vector2(e.x * W, e.y * H))
+                        g.pointer_move(e.finger_id, to_surf((e.x * ww, e.y * wh)))
                     elif e.type == pygame.FINGERUP:
                         g.pointer_up(e.finger_id)
                     elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                        g.pointer_down('m', mouse_pos(e))
+                        g.pointer_down('m', to_surf(e.pos))
                     elif e.type == pygame.MOUSEMOTION and e.buttons[0]:
-                        g.pointer_move('m', mouse_pos(e))
+                        g.pointer_move('m', to_surf(e.pos))
                     elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
                         g.pointer_up('m')
                 elif g.state == 'upgrade':
                     if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                        g.choose_upgrade(mouse_pos(e))
+                        g.choose_upgrade(to_surf(e.pos))
                     elif e.type == pygame.FINGERDOWN:
-                        g.choose_upgrade(pygame.Vector2(e.x * W, e.y * H))
+                        g.choose_upgrade(to_surf((e.x * ww, e.y * wh)))
                 elif g.state in ('over', 'win'):
                     if e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN,
                                   pygame.FINGERDOWN):
                         app.to_menu()
         app.update(dt)
         app.draw(SURF, pygame.time.get_ticks() / 1000.0)
+        # Рендер: при широком окне игра поворачивается в альбомный режим
+        ww, wh = WIN.get_size()
+        frame = pygame.transform.rotate(SURF, -90) if ww >= wh else SURF
+        sc = min(ww / frame.get_width(), wh / frame.get_height())
+        fs = (max(1, int(frame.get_width() * sc)),
+              max(1, int(frame.get_height() * sc)))
+        scaled = pygame.transform.scale(frame, fs)
+        ox = (ww - fs[0]) // 2
+        oy = (wh - fs[1]) // 2
         if app.mode == 'game' and app.game.shake > 0.5:
-            ox = random.randint(-int(app.game.shake), int(app.game.shake))
-            oy = random.randint(-int(app.game.shake), int(app.game.shake))
-            WIN.fill((0, 0, 0))
-            WIN.blit(pygame.transform.scale(SURF, WIN.get_size()), (ox, oy))
-        else:
-            pygame.transform.scale(SURF, WIN.get_size(), WIN)
+            ox += random.randint(-int(app.game.shake), int(app.game.shake))
+            oy += random.randint(-int(app.game.shake), int(app.game.shake))
+        WIN.fill((0, 0, 0))
+        WIN.blit(scaled, (ox, oy))
         pygame.display.flip()
     pygame.quit()
 
